@@ -77,6 +77,29 @@ def test_simple():
     assert d.b == 10
 
 
+def test_collect_dataclass_fields_fetches_annotations_once_per_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    """https://github.com/pydantic/pydantic/issues/14527"""
+    from pydantic._internal import _fields
+    from pydantic._internal._config import ConfigWrapper
+
+    cls = dataclasses.make_dataclass('MyDataclass', [(f'field_{i}', int) for i in range(100)])
+    original_safe_get_annotations = _fields._typing_extra.safe_get_annotations
+    calls = 0
+
+    def counting_safe_get_annotations(obj: Any) -> dict[str, Any]:
+        nonlocal calls
+        if obj is cls:
+            calls += 1
+        return original_safe_get_annotations(obj)
+
+    monkeypatch.setattr(_fields._typing_extra, 'safe_get_annotations', counting_safe_get_annotations)
+
+    collected_fields = _fields.collect_dataclass_fields(cls, config_wrapper=ConfigWrapper({}))
+
+    assert len(collected_fields) == 100
+    assert calls == 1
+
+
 def test_model_name():
     @pydantic.dataclasses.dataclass
     class MyDataClass:
